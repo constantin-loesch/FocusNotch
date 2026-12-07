@@ -62,7 +62,7 @@ final class IslandUIState: ObservableObject {
         if isExpanded {
             // Main view as tall as the round timer; settings need more room
             return CGSize(width: max(660, notchSize.width + 2 * Self.sideWidth + 80),
-                          height: notchSize.height + (showSettings ? 212 : 136))
+                          height: notchSize.height + (showSettings ? 236 : 136))
         }
         if askNextSession {
             return CGSize(width: notchSize.width + 2 * Self.sideWidth, height: notchSize.height + 82)
@@ -97,7 +97,6 @@ final class IslandController {
         host.sizingOptions = []
         panel.contentView = host
         layout()
-        panel.orderFrontRegardless()
 
         // Briefly expand when a phase ends
         // Commands from the widget (App Intents) – the app is not activated
@@ -140,6 +139,11 @@ final class IslandController {
             self?.ui.compactRight = !shown
         }
 
+        // Mirroring setting changed → show/hide right away
+        mirroringObserver = model.$settings.map(\.hideWhenMirroring).removeDuplicates().dropFirst().sink { [weak self] _ in
+            self?.updateVisibility()
+        }
+
         let t = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.trackMouse() }
         }
@@ -153,6 +157,7 @@ final class IslandController {
     private var celebrationEnd: DispatchWorkItem?
     private var phaseObserver: AnyCancellable?
     private var progressBarObserver: AnyCancellable?
+    private var mirroringObserver: AnyCancellable?
 
     private func celebrate() {
         celebrationEnd?.cancel()
@@ -190,8 +195,33 @@ final class IslandController {
         return true
     }
 
+    /// Notch screen, else the built-in display, else the primary display (menu bar).
+    /// Never NSScreen.main: that follows the active window and could be a projector.
     private func targetScreen() -> NSScreen {
-        NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
+        NSScreen.screens.first { $0.safeAreaInsets.top > 0 }
+            ?? NSScreen.screens.first { Self.displayID($0).map { CGDisplayIsBuiltin($0) != 0 } ?? false }
+            ?? NSScreen.screens[0]
+    }
+
+    private static func displayID(_ screen: NSScreen) -> CGDirectDisplayID? {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+
+    /// True while any display mirrors another (projector/TV in mirror mode, AirPlay mirroring).
+    private static func isMirroring() -> Bool {
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 1 else { return false }
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetOnlineDisplayList(count, &ids, &count) == .success else { return false }
+        return ids.prefix(Int(count)).contains { CGDisplayIsInMirrorSet($0) != 0 }
+    }
+
+    private func updateVisibility() {
+        if model.settings.hideWhenMirroring && Self.isMirroring() {
+            panel.orderOut(nil)
+        } else {
+            panel.orderFrontRegardless()
+        }
     }
 
     func layout() {
@@ -207,6 +237,7 @@ final class IslandController {
         let w = Self.windowSize
         panel.setFrame(NSRect(x: s.frame.midX - w.width / 2, y: s.frame.maxY - w.height,
                               width: w.width, height: w.height), display: true)
+        updateVisibility()
     }
 
     private func trackMouse() {

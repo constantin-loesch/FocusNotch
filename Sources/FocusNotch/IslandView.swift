@@ -520,6 +520,7 @@ struct SettingsView: View {
                 SwitchRow(label: model.lang.pick("Auto-start breaks", "Pause auto-starten"), isOn: $model.settings.autoStartBreak)
                 SwitchRow(label: model.lang.pick("Sound", "Ton"), isOn: $model.settings.sound)
                 SwitchRow(label: model.lang.pick("Progress bar", "Fortschrittsleiste"), isOn: $model.settings.showProgressBar)
+                SwitchRow(label: model.lang.pick("Hide when mirroring", "Beim Spiegeln ausblenden"), isOn: $model.settings.hideWhenMirroring)
                 SwitchRow(label: model.lang.pick("Launch at login", "Beim Login starten"), isOn: Binding(
                     get: { launchAtLogin },
                     set: { on in

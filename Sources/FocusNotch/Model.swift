@@ -12,6 +12,8 @@ struct PomodoroSettings: Codable, Equatable {
     var accent: AccentColor = .orange
     var language: AppLanguage = .system
     var showProgressBar = true
+    /// Hide the island while the display is mirrored (projector, AirPlay), so it only stays private on the Mac.
+    var hideWhenMirroring = true
 
     init() {}
 
@@ -28,6 +30,7 @@ struct PomodoroSettings: Codable, Equatable {
         accent = (try? c.decodeIfPresent(AccentColor.self, forKey: .accent)) ?? d.accent
         language = (try? c.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? d.language
         showProgressBar = (try? c.decodeIfPresent(Bool.self, forKey: .showProgressBar)) ?? d.showProgressBar
+        hideWhenMirroring = (try? c.decodeIfPresent(Bool.self, forKey: .hideWhenMirroring)) ?? d.hideWhenMirroring
     }
 }
 
