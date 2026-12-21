@@ -14,6 +14,12 @@ struct PomodoroSettings: Codable, Equatable {
     var showProgressBar = true
     /// Hide the island while the display is mirrored (projector, AirPlay), so it only stays private on the Mac.
     var hideWhenMirroring = true
+    /// Seconds the mouse has to rest on the island before it expands (0 = right away), in steps of 0.5.
+    var hoverDelay: Double = 0
+    static let maxHoverDelay: Double = 10
+    /// Quit the app after this many hours without use (0 = never).
+    var autoQuitHours = 0
+    static let autoQuitChoices = [0, 6, 12, 24]
 
     init() {}
 
@@ -31,6 +37,8 @@ struct PomodoroSettings: Codable, Equatable {
         language = (try? c.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? d.language
         showProgressBar = (try? c.decodeIfPresent(Bool.self, forKey: .showProgressBar)) ?? d.showProgressBar
         hideWhenMirroring = (try? c.decodeIfPresent(Bool.self, forKey: .hideWhenMirroring)) ?? d.hideWhenMirroring
+        hoverDelay = (try? c.decodeIfPresent(Double.self, forKey: .hoverDelay)) ?? d.hoverDelay
+        autoQuitHours = (try? c.decodeIfPresent(Int.self, forKey: .autoQuitHours)) ?? d.autoQuitHours
     }
 }
 
@@ -98,6 +106,12 @@ final class PomodoroModel: ObservableObject {
     /// Called when a phase ends on its own.
     var onPhaseFinished: ((Phase) -> Void)?
 
+    /// Called (repeatedly) once the app has been unused for `settings.autoQuitHours`.
+    var onInactive: (() -> Void)?
+
+    /// Last timer action or settings change; a running timer counts as use. Starts over with every launch.
+    private var lastActivity = Date()
+
     private var cycleCount = 0 // completed Pomodoros since the last long break
     /// When the timer last went idle – after `cycleResetAfter` without a new session the cycle starts over.
     private var idleSince: Date?
@@ -105,6 +119,7 @@ final class PomodoroModel: ObservableObject {
     private var ticker: Timer?
     private let defaults = UserDefaults.standard
     private var isLoading = false
+    private var savingStopped = false
 
     init() {
         load()
@@ -240,8 +255,18 @@ final class PomodoroModel: ObservableObject {
 
     private func tick() {
         now = Date()
-        guard isRunning, let endDate, now >= endDate else { return }
-        finishPhase()
+        if isRunning {
+            lastActivity = now
+            if let endDate, now >= endDate { finishPhase() }
+        } else if isInactive(at: now) {
+            onInactive?()
+        }
+    }
+
+    /// Unused for longer than allowed? Wall-clock time, so hours asleep count too.
+    func isInactive(at date: Date) -> Bool {
+        guard settings.autoQuitHours > 0, !isRunning else { return false }
+        return date.timeIntervalSince(lastActivity) >= TimeInterval(settings.autoQuitHours) * 3600
     }
 
     private func finishPhase() {
@@ -297,8 +322,12 @@ final class PomodoroModel: ObservableObject {
 
     // MARK: Persistence
 
+    /// The app is being deleted: don't write any data from now on.
+    func stopSaving() { savingStopped = true }
+
     private func save() {
-        guard !isLoading else { return }
+        guard !isLoading, !savingStopped else { return }
+        lastActivity = Date() // every timer action and settings change ends up here
         let enc = JSONEncoder()
         defaults.set(try? enc.encode(settings), forKey: "settings")
         defaults.set(try? enc.encode(sessions), forKey: "sessions")

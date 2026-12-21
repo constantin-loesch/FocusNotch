@@ -65,7 +65,7 @@ To the left of the notch you always see the **start button** and the **time** �
 
 ### Hover to expand
 
-Move the mouse onto the notch and the island expands. The header buttons **stay exactly where they are**, so you can click immediately.
+Move the mouse onto the notch and the island expands – right away, or only after a delay you set yourself (0 to 10 seconds in steps of 0.5: gear → **Expand on hover after**). During the delay the start, pause and skip buttons next to the camera already work. The header buttons **stay exactly where they are**, so you can click immediately.
 
 <p align="center">
   <img src="docs/images/island-expanded.png" width="720" alt="Expanded island">
@@ -95,11 +95,37 @@ When a break ends, the island asks whether to start the next session. Two big bu
 
 ### Settings
 
-Click the gear: focus, short break and long break length, how many sessions until the long break, **accent color**, auto-start breaks, sound, **progress bar** next to the camera (on/off), launch at login, **language** (English / Deutsch) and reset statistics.
+Click the gear: focus, short break and long break length, how many sessions until the long break, **hover delay**, **accent color**, auto-start breaks, sound, **progress bar** next to the camera (on/off), hide the island while the display is mirrored, launch at login, **language** (English / Deutsch), **quit when unused**, reset statistics and **delete app**.
 
 <p align="center">
   <img src="docs/images/island-settings.png" width="720" alt="Settings">
 </p>
+
+#### Quit when unused
+
+FocusNotch can quit on its own when you haven't used it for **6 hours**, **12 hours** or **1 day** (off by default).
+
+- *Used* means: a timer is running, you pressed a timer button (island or widget) or changed a setting. Just hovering over the island doesn't count, and neither does a paused timer.
+- The time counts from the last use or from launching the app, whichever is later. Hours in which the Mac is asleep count too – after a long night the island may quit right after waking up.
+- It never quits while the island is expanded. A paused timer is kept and is still there at the next launch.
+- To get the island back, open FocusNotch from `/Applications` or press a button in the widget. "Launch at login" only brings it back at the next login.
+
+#### Delete the app
+
+**Delete app…** removes FocusNotch completely. To prevent accidents you have to type the word **delete** (**löschen** if the app is set to German) – only then does the red button work. <kbd>Esc</kbd>, **Cancel** or a click outside the island aborts.
+
+<p align="center">
+  <img src="docs/images/island-delete.png" width="720" alt="Confirmation for deleting the app">
+</p>
+
+| What | What happens |
+|---|---|
+| App and widget | Moved to the Trash |
+| Settings, statistics, running timer | Deleted **permanently** |
+| Widget data (`~/Library/Application Support/FocusNotch`) | Deleted **permanently** |
+| Launch at login | Turned off |
+
+If the app can't be moved to the Trash (e.g. missing permissions), nothing is deleted and the island tells you so.
 
 ### One color – your choice
 
@@ -141,7 +167,7 @@ curl -fsSL https://raw.githubusercontent.com/constantin-loesch/FocusNotch/main/i
 
 The script ([install.sh](install.sh)) checks your macOS version and processor, downloads `FocusNotch.zip` from the [latest release](https://github.com/constantin-loesch/FocusNotch/releases/latest), installs the app to `/Applications` (or `~/Applications` without admin rights), registers the widget and launches FocusNotch. Running it again updates to the latest version.
 
-Uninstall:
+Uninstall: in the island, gear → **Delete app…** (also deletes your statistics, see [Delete the app](#delete-the-app)). Or via Terminal, which keeps your statistics:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/constantin-loesch/FocusNotch/main/install.sh | bash -s -- --uninstall
@@ -189,7 +215,8 @@ In the island: gear → **Launch at login**. Recommended, because the widget but
 | Skip | ⏭ – focus → break, break → end | ⏭ (medium) |
 | Stop | ⏹ below the clock | ⏹ (medium) |
 | Settings | Gear, top right | Gear (medium) |
-| Quit | Power icon, top right | – |
+| Quit | Power icon, top right (or automatically, see [Quit when unused](#quit-when-unused)) | – |
+| Delete app | Gear → **Delete app…** | – |
 
 **How it counts:** a *session* is a fully completed focus phase. Today's *focus* and *break time* includes every minute actually spent – also from skipped or stopped phases and from the one currently running.
 
@@ -273,6 +300,7 @@ FocusNotch/
 │   │   ├── AppDelegate.swift       # Launch, display changes, URL commands
 │   │   ├── IslandController.swift  # Panel above the menu bar, mouse tracking, widget commands
 │   │   ├── IslandView.swift        # The entire UI (SwiftUI)
+│   │   ├── AppRemover.swift        # Deletes the app and its data (settings → Delete app)
 │   │   └── Model.swift             # Timer logic, history, statistics, persistence
 │   ├── FocusNotchWidget/           # Widget extension
 │   │   ├── FocusNotchWidget.swift  # Widget definition and timeline
@@ -337,6 +365,9 @@ The screenshots are rendered from the **real SwiftUI views** of the app and the 
 ---
 
 ## Troubleshooting
+
+**The island is gone.**
+Either "Quit when unused" is on and the time was up, or "Hide when mirroring" is on and a display is being mirrored. In the first case open FocusNotch from `/Applications`.
 
 **The widget doesn't show up in the gallery.**
 Launch the app once from `/Applications` (`./build.sh install`). Check whether macOS knows it:

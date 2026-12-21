@@ -16,7 +16,9 @@ final class IslandPanel: NSPanel {
         level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
     }
-    override var canBecomeKey: Bool { false } // no keyboard focus rings around the buttons
+    /// Only while a text field is shown; otherwise no keyboard focus (and no focus rings around the buttons).
+    var acceptsKeyboard = false
+    override var canBecomeKey: Bool { acceptsKeyboard }
     override var canBecomeMain: Bool { false }
 }
 
@@ -28,7 +30,9 @@ final class FirstMouseHostingView<V: View>: NSHostingView<V> {
 @MainActor
 final class IslandUIState: ObservableObject {
     @Published var isExpanded = false
-    @Published var showSettings = false
+    @Published var showSettings = false { didSet { if !showSettings { confirmDelete = false } } }
+    /// Settings show the "delete app" confirmation (needs the keyboard, stays open until answered).
+    @Published var confirmDelete = false
     @Published var notchSize = CGSize(width: 190, height: 32)
     @Published var hasNotch = true
     /// Completion animation after a focus phase (green check, ~2.5 s).
@@ -62,7 +66,7 @@ final class IslandUIState: ObservableObject {
         if isExpanded {
             // Main view as tall as the round timer; settings need more room
             return CGSize(width: max(660, notchSize.width + 2 * Self.sideWidth + 80),
-                          height: notchSize.height + (showSettings ? 236 : 136))
+                          height: notchSize.height + (showSettings ? 246 : 136))
         }
         if askNextSession {
             return CGSize(width: notchSize.width + 2 * Self.sideWidth, height: notchSize.height + 82)
@@ -144,6 +148,24 @@ final class IslandController {
             self?.updateVisibility()
         }
 
+        // Unused for the chosen time → quit (not while someone is looking at the open island)
+        model.onInactive = { [weak self] in
+            guard let self, !self.ui.isExpanded else { return }
+            NSApp.terminate(nil)
+        }
+
+        // Delete confirmation: accept keyboard input while it is open, a click elsewhere closes it
+        confirmDeleteObserver = ui.$confirmDelete.removeDuplicates().dropFirst().sink { [weak self] shown in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.setKeyboardInput(shown) } }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if self?.ui.confirmDelete == true { self?.ui.confirmDelete = false }
+            }
+        }
+
         let t = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.trackMouse() }
         }
@@ -158,6 +180,19 @@ final class IslandController {
     private var phaseObserver: AnyCancellable?
     private var progressBarObserver: AnyCancellable?
     private var mirroringObserver: AnyCancellable?
+    private var confirmDeleteObserver: AnyCancellable?
+
+    private func setKeyboardInput(_ on: Bool) {
+        guard panel.acceptsKeyboard != on else { return }
+        panel.acceptsKeyboard = on
+        if on {
+            panel.makeKey()
+        } else {
+            // Re-ordering the panel hands the keyboard back to the app the user was in
+            panel.orderOut(nil)
+            updateVisibility()
+        }
+    }
 
     private func celebrate() {
         celebrationEnd?.cancel()
@@ -264,10 +299,12 @@ final class IslandController {
             return
         }
 
-        let dwellDone = enteredAt.map { now.timeIntervalSince($0) > 0.08 } ?? false
+        // At least a moment, so that just passing over the island doesn't open it
+        let delay = max(0.08, model.settings.hoverDelay)
+        let dwellDone = enteredAt.map { now.timeIntervalSince($0) > delay } ?? false
         let shouldExpand: Bool
         if ui.isExpanded {
-            shouldExpand = inside || now < pinnedUntil || now.timeIntervalSince(lastInside) < 0.35
+            shouldExpand = inside || ui.confirmDelete || now < pinnedUntil || now.timeIntervalSince(lastInside) < 0.35
         } else {
             shouldExpand = dwellDone || now < pinnedUntil
         }
@@ -276,6 +313,7 @@ final class IslandController {
             ui.isExpanded = shouldExpand
             if !shouldExpand { ui.showSettings = false }
         }
-        panel.ignoresMouseEvents = !ui.isExpanded
+        // Clickable while still collapsed too: the header buttons must work during the hover delay
+        panel.ignoresMouseEvents = !(ui.isExpanded || inside)
     }
 }

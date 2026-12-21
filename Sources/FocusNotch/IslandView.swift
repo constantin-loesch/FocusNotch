@@ -51,7 +51,13 @@ struct IslandView: View {
                     HeaderRow(leftWidth: max(0, ui.sides.left - t), rightWidth: max(0, ui.sides.right - t))
                     if ui.isExpanded {
                         Group {
-                            if ui.showSettings { SettingsView() } else { MainPanel() }
+                            if ui.confirmDelete {
+                                DeleteAppView()
+                            } else if ui.showSettings {
+                                SettingsView()
+                            } else {
+                                MainPanel()
+                            }
                         }
                         .padding(.horizontal, 20)
                         .padding(.top, ui.showSettings ? 8 : 4)
@@ -79,6 +85,7 @@ struct IslandView: View {
         .ignoresSafeArea()
         .animation(spring, value: ui.isExpanded)
         .animation(spring, value: ui.showSettings)
+        .animation(spring, value: ui.confirmDelete)
         .animation(spring, value: ui.celebrating)
         .animation(spring, value: ui.askNextSession)
         .animation(spring, value: model.settings.showProgressBar)
@@ -489,6 +496,7 @@ struct StatBlock: View {
 
 struct SettingsView: View {
     @EnvironmentObject var model: PomodoroModel
+    @EnvironmentObject var ui: IslandUIState
     @State private var confirmReset = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
@@ -498,9 +506,17 @@ struct SettingsView: View {
                 StepperRow(label: model.lang.pick("Focus", "Fokus"), value: $model.settings.focusMinutes, unit: "min", range: 1...120, step: 5)
                 StepperRow(label: model.lang.pick("Short break", "Kurze Pause"), value: $model.settings.shortBreakMinutes, unit: "min", range: 1...30, step: 1)
                 StepperRow(label: model.lang.pick("Long break", "Lange Pause"), value: $model.settings.longBreakMinutes, unit: "min", range: 5...60, step: 5)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(model.lang.pick("Quit when unused for", "Beenden bei Inaktivität nach"))
+                        .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.55))
+                    PillPicker(options: PomodoroSettings.autoQuitChoices, selection: $model.settings.autoQuitHours,
+                               padding: 9, title: autoQuitTitle)
+                }
             }
             VStack(alignment: .leading, spacing: 8) {
                 StepperRow(label: model.lang.pick("Long break after", "Lange Pause nach"), value: $model.settings.longBreakEvery, unit: model.lang.pick("sess.", "Sess."), range: 2...8, step: 1)
+                StepperRow(label: model.lang.pick("Expand on hover after", "Beim Hovern öffnen nach"), value: hoverHalfSeconds, unit: "s",
+                           range: 0...Int(PomodoroSettings.maxHoverDelay * 2), step: 1, format: hoverText)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(model.lang.pick("Color", "Farbe")).font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.55))
                     ColorPickerRow(selection: $model.settings.accent)
@@ -513,6 +529,15 @@ struct SettingsView: View {
                         .foregroundStyle(confirmReset ? .black : .white.opacity(0.7))
                         .frame(maxWidth: .infinity, minHeight: 24)
                         .background(Capsule().fill(confirmReset ? Color.white : Color.white.opacity(0.1)))
+                }
+                .buttonStyle(.plain)
+                Button { ui.confirmDelete = true } label: {
+                    Text(model.lang.pick("Delete app…", "App löschen…"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(NextSessionPrompt.red)
+                        .frame(maxWidth: .infinity, minHeight: 24)
+                        .background(Capsule().fill(NextSessionPrompt.red.opacity(0.16)))
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -532,29 +557,135 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(model.lang.pick("Language", "Sprache"))
                         .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.55))
-                    LanguagePicker(selection: $model.settings.language)
+                    PillPicker(options: AppLanguage.allCases, selection: $model.settings.language) { $0.name }
                 }
                 .padding(.top, 2)
             }
         }
         .frame(maxHeight: .infinity, alignment: .center)
     }
+
+    /// The stepper counts in half seconds.
+    private var hoverHalfSeconds: Binding<Int> {
+        Binding(get: { Int((model.settings.hoverDelay * 2).rounded()) },
+                set: { model.settings.hoverDelay = Double($0) / 2 })
+    }
+
+    private func hoverText(_ halfSeconds: Int) -> String {
+        "\(halfSeconds / 2)" + model.lang.pick(".", ",") + (halfSeconds % 2 == 0 ? "0" : "5")
+    }
+
+    private func autoQuitTitle(_ hours: Int) -> String {
+        switch hours {
+        case 0: return model.lang.pick("Off", "Aus")
+        case 24: return model.lang.pick("1 day", "1 Tag")
+        default: return "\(hours) h"
+        }
+    }
 }
 
-/// English / Deutsch switch.
-struct LanguagePicker: View {
+/// Confirmation for deleting the whole app: only works after typing the word "delete" / "löschen".
+struct DeleteAppView: View {
     @EnvironmentObject var model: PomodoroModel
-    @Binding var selection: AppLanguage
+    @EnvironmentObject var ui: IslandUIState
+    /// Screenshots: text fields can't be rendered there
+    @Environment(\.focusPreviewMode) private var previewMode
+    @State private var input = ""
+    @State private var failed = false
+    @FocusState private var focused: Bool
+
+    private var word: String { model.lang.pick("delete", "löschen") }
+    private var confirmed: Bool {
+        input.trimmingCharacters(in: .whitespaces).compare(word, options: .caseInsensitive) == .orderedSame
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 4) {
+                Text(model.lang.pick("Delete FocusNotch?", "FocusNotch löschen?"))
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                Text(model.lang.pick(
+                    "The app and widget move to the Trash. Your settings and statistics are deleted permanently.",
+                    "App und Widget kommen in den Papierkorb. Einstellungen und Statistik werden endgültig gelöscht."))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            Text(failed
+                 ? model.lang.pick("Couldn't move the app to the Trash. Nothing was deleted.",
+                                   "Die App ließ sich nicht in den Papierkorb legen. Es wurde nichts gelöscht.")
+                 : model.lang.pick("Type “\(word)” to confirm:", "Zum Bestätigen „\(word)“ eingeben:"))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(failed ? NextSessionPrompt.red : .white.opacity(0.85))
+            Group {
+                if previewMode {
+                    Text(word).foregroundStyle(.white.opacity(0.3))
+                } else {
+                    TextField("", text: $input, prompt: Text(word).foregroundStyle(.white.opacity(0.3)))
+                        .textFieldStyle(.plain)
+                        .focused($focused)
+                        .onSubmit(delete)
+                        .onExitCommand { ui.confirmDelete = false }
+                }
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .frame(width: 208, height: 28)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.1)))
+            HStack(spacing: 8) {
+                button(model.lang.pick("Cancel", "Abbrechen"), fill: .white.opacity(0.14)) { ui.confirmDelete = false }
+                button(model.lang.pick("Delete", "Löschen"), fill: NextSessionPrompt.red, action: delete)
+                    .opacity(confirmed ? 1 : 0.35)
+                    .disabled(!confirmed)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { DispatchQueue.main.async { focused = true } }
+    }
+
+    private func button(_ title: String, fill: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 100, height: 26)
+                .background(Capsule().fill(fill))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func delete() {
+        guard confirmed else { return }
+        do {
+            try AppRemover.removeApp(model: model)
+            NSApp.terminate(nil)
+        } catch {
+            NSLog("Delete app: \(error)")
+            failed = true
+        }
+    }
+}
+
+/// Row of pills, one of them selected.
+struct PillPicker<Value: Hashable>: View {
+    @EnvironmentObject var model: PomodoroModel
+    let options: [Value]
+    @Binding var selection: Value
+    var padding: CGFloat = 12
+    let title: (Value) -> String
 
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(AppLanguage.allCases) { lang in
-                let selected = selection == lang
-                Button { selection = lang } label: {
-                    Text(lang.name)
+            ForEach(options, id: \.self) { option in
+                let selected = selection == option
+                Button { selection = option } label: {
+                    Text(title(option))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(selected ? model.onAccent : .white.opacity(0.7))
-                        .padding(.horizontal, 12)
+                        .fixedSize()
+                        .padding(.horizontal, padding)
                         .frame(height: 24)
                         .background(Capsule().fill(selected ? model.accent : Color.white.opacity(0.1)))
                         .contentShape(Capsule())
@@ -591,13 +722,14 @@ struct StepperRow: View {
     var unit: String
     var range: ClosedRange<Int>
     var step: Int
+    var format: (Int) -> String = { "\($0)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.55))
             HStack(spacing: 6) {
                 RoundIcon(symbol: "minus") { value = max(range.lowerBound, value - (value - step < range.lowerBound ? 1 : step)) }
-                Text("\(value) \(unit)")
+                Text("\(format(value)) \(unit)")
                     .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(.white)
                     .frame(width: 56)

@@ -89,6 +89,7 @@ struct Screen: View {
     let model: PomodoroModel
     var expanded = false
     var settings = false
+    var deleting = false
     var celebrating = false
     var asking = false
     var menuBar = false
@@ -98,6 +99,7 @@ struct Screen: View {
         ui.notchSize = notch
         ui.isExpanded = expanded
         ui.showSettings = settings
+        ui.confirmDelete = deleting
         ui.celebrating = celebrating
         ui.askNextSession = asking
         ui.compactRight = !model.settings.showProgressBar
@@ -191,7 +193,8 @@ MainActor.assumeIsolated {
 
     save("island-complete", width: 760, height: 140) { Screen(model: idle, celebrating: true) }
     save("island-next-session", width: 760, height: 150) { Screen(model: idle, asking: true) }
-    save("island-settings", width: 760, height: 270) { Screen(model: idle, expanded: true, settings: true) }
+    save("island-settings", width: 760, height: 280) { Screen(model: idle, expanded: true, settings: true) }
+    save("island-delete", width: 760, height: 280) { Screen(model: idle, expanded: true, settings: true, deleting: true) }
     save("widgets", width: 640, height: 230) {
         ZStack { Wallpaper(); Widgets(idle: idleSnap, running: runningSnap) }
     }
