@@ -333,13 +333,15 @@ FocusNotch/
 
 FocusNotch is built without Xcode – `build.sh` does everything with `swiftc` and macOS built-ins:
 
+All build products go to `build.noindex/`. Spotlight skips folders with this suffix, so only the installed app shows up in search.
+
 1. **Pick an SDK** – finds a macOS SDK that matches the installed Swift compiler (the Command Line Tools often ship several, not all of them fit).
-2. **Compile the app** – `Sources/Shared` + `Sources/FocusNotch` → `build/FocusNotch`.
+2. **Compile the app** – `Sources/Shared` + `Sources/FocusNotch` → `build.noindex/FocusNotch`.
 3. **Compile the widget** – `Sources/Shared` + `Sources/FocusNotchWidget` as an app extension. Important: entry point `_NSExtensionMain`, otherwise macOS doesn't recognize the widget and it crashes immediately.
 4. **Assemble the bundle** – `FocusNotch.app` with its Info.plist (agent app, `focusnotch://` URL scheme, icon) and `PlugIns/FocusNotchWidget.appex`.
 5. **Generate App Intents metadata** – `tools/make_intents_metadata.py` reads the Swift type names from the binary and writes `Metadata.appintents`. Xcode normally does this; without the file the widget buttons don't work.
 6. **Sign** – ad hoc, first the widget with its sandbox entitlements, then the app.
-7. **Install** (`install`) – copy to `/Applications`, register with LaunchServices (the copy in the project folder is unregistered so the widget doesn't show up twice) and launch.
+7. **Install** (`install`) – copy to `/Applications`, register with LaunchServices (the build copy is unregistered so the widget doesn't show up twice) and launch.
 
 ### Publishing a new version
 
@@ -353,7 +355,7 @@ FocusNotch is built without Xcode – `build.sh` does everything with `swiftc` a
 
 | Command | Purpose |
 |---|---|
-| `./build.sh` | Build the app and widget (`FocusNotch.app` in the project folder) |
+| `./build.sh` | Build the app and widget (`build.noindex/FocusNotch.app`) |
 | `./build.sh install` | Build, install to `/Applications`, launch |
 | `./tools/make_icon.sh` | Re-render the logo → `Resources/AppIcon.icns`, `docs/images/logo.png` |
 | `./tools/screenshots.sh` | Re-render the README images and the social preview → `docs/images/` (`FOCUSNOTCH_LANG=de` for German) |

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds FocusNotch.app (including the desktop widget) in this folder.
+# Builds build.noindex/FocusNotch.app (including the desktop widget).
 #   ./build.sh          → build
 #   ./build.sh install  → build, copy to /Applications and launch
 set -euo pipefail
@@ -15,10 +15,10 @@ BUILD_NUMBER=$(git rev-list --count HEAD 2>/dev/null || echo 1)
 
 FLAGS=(-O -swift-version 5 -sdk "$SDK" -target $TARGET)
 echo "Building app…"
-swiftc "${FLAGS[@]}" -module-name FocusNotch -o build/FocusNotch \
+swiftc "${FLAGS[@]}" -module-name FocusNotch -o build.noindex/FocusNotch \
   "$SRC"/Sources/Shared/*.swift "$SRC"/Sources/FocusNotch/*.swift
 echo "Building widget…"
-swiftc "${FLAGS[@]}" -parse-as-library -application-extension -module-name FocusNotchWidget -o build/FocusNotchWidget \
+swiftc "${FLAGS[@]}" -parse-as-library -application-extension -module-name FocusNotchWidget -o build.noindex/FocusNotchWidget \
   -Xlinker -e -Xlinker _NSExtensionMain \
   "$SRC"/Sources/Shared/*.swift "$SRC"/Sources/FocusNotchWidget/*.swift
 
@@ -28,10 +28,10 @@ APP="$(dirname "$SRC")/$APP_NAME"
 WEX="$APP/Contents/PlugIns/FocusNotchWidget.appex"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$WEX/Contents/MacOS"
-cp build/FocusNotch "$APP/Contents/MacOS/FocusNotch"
+cp build.noindex/FocusNotch "$APP/Contents/MacOS/FocusNotch"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-cp build/FocusNotchWidget "$WEX/Contents/MacOS/FocusNotchWidget"
-python3 tools/make_intents_metadata.py build/FocusNotchWidget "$WEX/Contents/Resources/Metadata.appintents"
+cp build.noindex/FocusNotchWidget "$WEX/Contents/MacOS/FocusNotchWidget"
+python3 tools/make_intents_metadata.py build.noindex/FocusNotchWidget "$WEX/Contents/Resources/Metadata.appintents"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -79,15 +79,16 @@ PLIST
 xattr -cr "$APP"
 codesign --force --sign - --entitlements "$SRC"/Sources/FocusNotchWidget/FocusNotchWidget.entitlements "$WEX"
 codesign --force --sign - "$APP"
-rm -rf "$APP_NAME"
-ditto --norsrc --noextattr "$APP" "$APP_NAME"
-echo "Done: $APP_NAME"
+BUILT="build.noindex/$APP_NAME"
+rm -rf "$BUILT"
+ditto --norsrc --noextattr "$APP" "$BUILT"
+"$LSREGISTER" -u "$PWD/$BUILT" >/dev/null 2>&1 || true  # only the installed app should be known to macOS (avoids duplicate apps and widgets)
+echo "Done: $BUILT"
 
 if [ "${1:-}" = "install" ]; then
   pkill -x FocusNotch 2>/dev/null || true
   rm -rf "/Applications/$APP_NAME"
   ditto --norsrc --noextattr "$APP" "/Applications/$APP_NAME"
-  "$LSREGISTER" -u "$PWD/$APP_NAME" 2>/dev/null || true  # unregister the copy in the project folder (avoids a duplicate widget)
   "$LSREGISTER" -f "/Applications/$APP_NAME"
   open "/Applications/$APP_NAME"
   echo "Installed: /Applications/$APP_NAME"
